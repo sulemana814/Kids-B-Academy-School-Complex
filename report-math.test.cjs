@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const {marks,attendance,reports}=require('./report-math.js');
+assert.equal(marks({scale:30,ca:0,exam:0},30).total,0);
+assert.equal(marks({scale:40,ca:30,exam:50},30),null);
+assert.equal(marks({scale:30,ca:null,exam:0},30),null);
+assert.equal(marks({scale:30,ca:31,exam:0},30),null);
+const entries=[{pupil_id:'a',kind:'grade',period:'T',subject:'Math',value:{scale:30,ca:20,exam:50}}];
+const r=reports(entries,[{id:'a'},{id:'b'}],['Math'],'T',30);
+assert.equal(r[0].average,70);assert.equal(r[0].position,1);assert.equal(r[1].average,null);
+assert.equal(attendance([], 'a','2026-09-01','2026-12-31').percent,null);
+console.log('Report calculation tests passed');
