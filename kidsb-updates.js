@@ -255,7 +255,7 @@ $('kbStaffForm').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new 
 window.kbStaffDelete=id=>{const p=db.staff.find(x=>x.id===id);if(!p||!confirm('Delete '+p.name+' from the staff list?\n\nThis does not remove their login. Delete that in Supabase Authentication.'))return;db.staff=db.staff.filter(x=>x.id!==id);save();render();};
 
 /* Monthly fees, feeding paid in advance, inventory delete */
-const feeRate=()=>Number(db.monthlyFee)||70,mealRate=()=>Number(db.rate)||5;
+const feeRate=()=>Number(db.monthlyFee)||70,mealRate=id=>{const p=db.pupils.find(x=>x.id===id);return p?.siblingDiscount===true?4:(Number(db.rate)||5);};
 const addMonth=(m,n)=>{const [y,x]=m.split('-').map(Number);return new Date(Date.UTC(y,x-1+n,1)).toISOString().slice(0,7);};
 const monthName=m=>new Date(m+'-01T00:00:00Z').toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
 function schoolDays(start,count,taken){const out=[],d=new Date(start+'T00:00:00Z');while(out.length<count){const s=d.toISOString().slice(0,10);if(d.getUTCDay()%6&&!taken.has(s))out.push(s);d.setUTCDate(d.getUTCDate()+1);}return out;}
@@ -277,15 +277,19 @@ window.kbBillMonth=e=>{e.preventDefault();const m=new FormData(e.target).get('mo
 window.kbRate=e=>{e.preventDefault();const n=Number(new FormData(e.target).get('rate'));if(!(n>0))return alert('Enter an amount above zero.');db.monthlyFee=n;save();render();};
 const monthReceipt=receipt;receipt=function(id){monthReceipt(id);const x=db.fees.find(p=>p.id===id);if(x?.months)$('view').firstElementChild?.querySelector('.actions')?.insertAdjacentHTML('beforebegin',`<p><b>Months paid:</b> ${x.months.map(monthName).join(', ')}</p>`);};
 
+window.kbMealRate=mealRate;
+window.kbSibling=e=>{e.preventDefault();const f=new FormData(e.target),p=db.pupils.find(x=>x.id===f.get('pupil'));if(!p)return;p.siblingDiscount=f.get('discount')==='yes';save();render();};
+const siblingCard=()=>`<div class="card"><h3>Sibling feeding discount</h3><form onsubmit="kbSibling(event)">${select('Pupil','pupil',pupilOptions())}${select('Sibling discount','discount',[['yes','GH₵4 per day'],['no','Standard rate']])}<button>Save rate</button></form><p>Apply to each eligible sibling. Existing payments are unchanged.</p></div>`;
+feed=function(id,status){const old=db.feeding.find(x=>x.pupil===id&&x.date===feedDate);if(old?.batch&&status!=='Paid')return alert('This is an advance payment. Correct it through the payment record.');db.feeding=db.feeding.filter(x=>!(x.pupil===id&&x.date===feedDate));if(status!=='Not recorded')db.feeding.push({...old,...stamp({pupil:id}),id:old?.id||uid(),pupil:id,date:feedDate,status,amount:status==='Absent'?0:old&&old.status!=='Absent'?old.amount:mealRate(id)});save();render();};
 function mealCard(){const batches=[...new Set(db.feeding.filter(x=>x.batch&&x.status==='Paid').map(x=>x.batch))].slice(-10).reverse();
- return `<div class="card kb-noprint"><h2>Pay feeding in advance</h2><p>${money(mealRate())} per school day · 1 week = 5 days</p><form onsubmit="kbPayMeals(event)" oninput="this.querySelector('output').value=(this.count.value*this.unit.value*${mealRate()}).toFixed(2)">${select('Pupil','pupil',pupilOptions())}${field('Starting date','from','date',today())}${field('How many','count','number',1)}<div><label>Days or weeks</label><select name="unit"><option value="1">Days</option><option value="5">Weeks</option></select></div>${methods()}<p><b>Total: GH₵ <output>${mealRate().toFixed(2)}</output></b></p><button>Record payment and receipt</button></form>
+ return `<div class="card kb-noprint"><h2>Pay feeding in advance</h2><p>${money(mealRate())} per school day · 1 week = 5 days</p><form onsubmit="kbPayMeals(event)" oninput="this.querySelector('output').value=(this.count.value*this.unit.value*kbMealRate(this.pupil.value)).toFixed(2)">${select('Pupil','pupil',pupilOptions())}${field('Starting date','from','date',today())}${field('How many','count','number',1)}<div><label>Days or weeks</label><select name="unit"><option value="1">Days</option><option value="5">Weeks</option></select></div>${methods()}<p><b>Total: GH₵ <output>${mealRate().toFixed(2)}</output></b></p><button>Record payment and receipt</button></form>
  <details><summary>Recent advance payments</summary>${table(['Pupil','Receipt'],batches.map(b=>row(esc(pupil(db.feeding.find(x=>x.batch===b).pupil)),`<button class="secondary" onclick="kbMealReceipt('${b}')">Open</button>`)))}</details></div>`;}
 window.kbPayMeals=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),n=Number(f.count)*Number(f.unit),p=db.pupils.find(x=>x.id===f.pupil);
  if(!p||!f.from||!Number.isInteger(n)||n<1||n>100)return alert('Choose a pupil, a date and up to 100 school days.');
  const taken=new Set(db.feeding.filter(x=>x.pupil===p.id&&x.status!=='Unpaid').map(x=>x.date)),dates=schoolDays(f.from,n,taken);
- if(!confirm(`Record ${n} day(s), ${dates[0]} to ${dates[n-1]}, total ${money(n*mealRate())}?`))return;
+ if(!confirm(`Record ${n} day(s), ${dates[0]} to ${dates[n-1]}, total ${money(n*mealRate(p.id))}?`))return;
  const batch=uid();db.feeding=db.feeding.filter(x=>!(x.pupil===p.id&&dates.includes(x.date)));
- dates.forEach(date=>db.feeding.push({id:uid(),batch,pupil:p.id,date,status:'Paid',amount:mealRate(),method:f.method,paidOn:today(),class:p.class,year:db.year,term:db.term,by:user.login||user.name}));
+ dates.forEach(date=>db.feeding.push({id:uid(),batch,pupil:p.id,date,status:'Paid',amount:mealRate(p.id),method:f.method,paidOn:today(),class:p.class,year:db.year,term:db.term,by:user.login||user.name}));
  save();kbMealReceipt(batch);};
 window.kbMealReceipt=b=>{const r=db.feeding.filter(x=>x.batch===b&&x.status==='Paid').sort((x,y)=>x.date.localeCompare(y.date));if(!r.length)return alert('No paid days left on this receipt.');
  $('view').innerHTML=`<div class="card">${letterhead('kb-show')}<h3>Feeding fee receipt</h3><p>Reference: ${esc(b)}</p><p>Pupil: ${esc(pupil(r[0].pupil))}</p><p>Paid on: ${esc(r[0].paidOn)} · ${esc(r[0].method)}</p><p>${r.length} school day(s): ${r.map(x=>esc(x.date)).join(', ')}</p><h2>${money(sum(r))}</h2><button class="kb-noprint" onclick="print()">Print / Save PDF</button> <button class="secondary kb-noprint" onclick="render()">Back</button></div>`;};
@@ -293,7 +297,7 @@ window.kbMealReceipt=b=>{const r=db.feeding.filter(x=>x.batch===b&&x.status==='P
 const payRender=render;
 render=function(){payRender();if(!user)return;
  if(page==='School fees'&&user.role==='Admin')$('view').insertAdjacentHTML('afterbegin',monthCard());
- if(page==='Daily feeding'&&roles[user.role]?.includes('Daily feeding'))$('view').insertAdjacentHTML('afterbegin',mealCard());};
+ if(page==='Daily feeding'&&roles[user.role]?.includes('Daily feeding'))$('view').insertAdjacentHTML('afterbegin',siblingCard()+mealCard());};
 
 const drawAssets=inventoryDraw;
 inventoryDraw=function(id){drawAssets(id);
@@ -368,4 +372,7 @@ footer{display:none!important}
 body:has(.terminal-sheet) .terminal-sheet{box-sizing:border-box;min-height:295mm;padding:12mm;font-size:12px}
 .kb-table table{min-width:0}}`;
 document.head.append(css);
+const formatDates=()=>{const v=$('view');if(!v)return;const walker=document.createTreeWalker(v,NodeFilter.SHOW_TEXT);let n;while(n=walker.nextNode()){if(n.parentElement.closest('script,style,textarea,select'))continue;const t=n.nodeValue.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,'$3/$2/$1');if(t!==n.nodeValue)n.nodeValue=t;}};
+let dateQueued=false;new MutationObserver(()=>{if(dateQueued)return;dateQueued=true;queueMicrotask(()=>{dateQueued=false;formatDates();});}).observe($('view'),{childList:true,subtree:true});
+formatDates();
 })();
