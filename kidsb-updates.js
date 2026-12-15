@@ -5,6 +5,8 @@ const ord=n=>n+(['th','st','nd','rd'][n%100>10&&n%100<14?0:n%10]||'th');
 const BANDS=[[80,1,'Highest'],[70,2,'Higher'],[65,3,'High'],[60,4,'High average'],[55,5,'Average'],[50,6,'Low average'],[45,7,'Low'],[40,8,'Lower'],[0,9,'Fail']];
 const band=t=>t===null?['—','—']:BANDS.find(b=>t>=b[0]).slice(1);
 const opts=(list,sel)=>list.map(x=>`<option value="${esc(x)}" ${x===sel?'selected':''}>${esc(x)}</option>`).join('');
+const earlySubjects=['Numeracy','Literacy','Sounding','Colouring'];
+const subjectsFor=(cls,setup={})=>/^cr[eè]che$/i.test(cls)?earlySubjects:/^(Nursery|KG)\b/i.test(cls)?[...earlySubjects,'OWOP']:(setup.classSubjects?.[cls]?.length?setup.classSubjects[cls]:schoolSubjects);
 const TERMS=['First Term','Second Term','Third Term'];
 
 /* Read all rows, not only the first 1,000 */
@@ -17,8 +19,7 @@ function latest(rows){let m=new Map();for(let x of rows){let k=x.pupil_id+'|'+x.
 function card({p,roster,cls,year,term,marks,order,m,setup}){
  const mark=(id,s)=>reportMark(marks.get(id+'|'+s));
  const ids=(roster||[p]).map(x=>x.id);
- let subs=[...new Set([...order,...[...marks.keys()].map(k=>k.slice(k.indexOf('|')+1))])].filter(s=>ids.some(id=>mark(id,s)!==null));
- const assigned=setup.classSubjects?.[cls]||[];if(assigned.length)subs=[...new Set([...assigned,...subs])];else if(!subs.length)subs=order;
+ const subs=subjectsFor(cls,setup);
  const avg=id=>{let a=subs.map(s=>mark(id,s));return a.length&&a.every(x=>x!==null)?a.reduce((x,y)=>x+y,0)/a.length:null;};
  const pos=(v,all)=>!roster||v===null?'—':ord(1+all.filter(x=>x!==null&&x>v).length)+'/'+roster.length;
  const mine=avg(p.id);
@@ -71,31 +72,28 @@ function portalReport(){
 }
 
 /* Gradebook: Ex/10 + Test/20 + HW/10 = 40, scaled to 30; Exam/100 scaled to 70 */
-const PARTS=[['ex',10],['test',20],['hw',10],['raw',100]];
+const PARTS=[['ca',30],['exam',70]];
 const period=()=>selectedYear+' | '+selectedTerm;
 const oldValue=id=>portalEntries.find(x=>x.pupil_id===id&&x.kind==='grade'&&x.period===period()&&x.subject===selectedSubject)?.value;
-function calc(input,old){
- let filled=input.slice(0,3).filter(x=>x!==null).length,round=n=>Math.round(n*10)/10;
- return{partial:filled>0&&filled<3,ca:filled===3?round((input[0]+input[1]+input[2])*.75):old?.ca??null,exam:input[3]!==null?round(input[3]*.7):old?.exam??null};
-}
+function calc(input,old){return {partial:false,ca:input[0],exam:input[1]};}
 const inputs=tr=>[...tr.querySelectorAll('input')].map(i=>num(i.value));
 window.kbLive=el=>{let tr=el.closest('tr'),c=calc(inputs(tr),oldValue(tr.querySelector('[data-id]').dataset.id)),o=tr.querySelectorAll('output');o[0].value=c.ca??'—';o[1].value=c.exam??'—';o[2].value=c.ca===null||c.exam===null?'—':Math.round((c.ca+c.exam)*10)/10;};
 function gradebook(){
  if(!portalClasses.includes(selectedClass))selectedClass=portalClasses[0];
- const subjects=[...new Set([...schoolSubjects,...portalEntries.filter(x=>x.kind==='grade'&&x.subject).map(x=>x.subject)])];
+ const subjects=subjectsFor(selectedClass);if(!subjects.includes(selectedSubject))selectedSubject=subjects[0];
  const sel=(label,code,list,v)=>`<label>${label}</label><select onchange="${code}">${opts(list,v)}</select>`;
  $('view').innerHTML=`<div class="card"><h2>Class gradebook</h2>${sel('Class',"kbSet('c',this.value)",portalClasses,selectedClass)}<label>Academic year</label><input value="${esc(selectedYear)}" onchange="kbSet('y',this.value)">${sel('Term',"kbSet('t',this.value)",TERMS,selectedTerm)}${sel('Subject',"kbSet('s',this.value)",subjects,selectedSubject)}
- <form class="kb-sticky" id="kbMarks" style="display:block" onsubmit="kbSave(event)">${table(['Pupil','Ex /10','Test /20','HW /10','Exam /100','CA /30','Exam /70','Total'],portalPupils.filter(p=>p.class===selectedClass).map(p=>{let v=oldValue(p.id)||{},ok=v.scale===30;return row(`<span data-id="${esc(p.id)}">${esc(p.name)}</span><br><button type="button" class="secondary" onclick="kbClear('${esc(p.id)}')">Clear</button>`,...PARTS.map(([k,max])=>`<input style="min-width:70px" type="number" min="0" max="${max}" step="0.01" value="${esc(v[k]??'')}" ${v.scale&&!ok?'disabled':''} oninput="kbLive(this)">`),`<output>${ok?esc(v.ca??'—'):'—'}</output>`,`<output>${ok?esc(v.exam??'—'):'—'}</output>`,`<output>${ok&&reportMark(v)!==null?reportMark(v):'—'}</output>`);}))}<p>Earlier CA and exam marks stay as they are until you enter new ones.</p><button>Save scores</button> <button type="button" class="secondary" onclick="kbClearAll()">Clear all marks</button></form></div>`;
+ <form class="kb-sticky" id="kbMarks" style="display:block" onsubmit="kbSave(event)">${table(['Pupil','Class score /30','Exam score /70','CA /30','Exam /70','Total'],portalPupils.filter(p=>p.class===selectedClass).map(p=>{let v=oldValue(p.id)||{},ok=v.scale===30;return row(`<span data-id="${esc(p.id)}">${esc(p.name)}</span><br><button type="button" class="secondary" onclick="kbClear('${esc(p.id)}')">Clear</button>`,...PARTS.map(([k,max])=>`<input style="min-width:70px" type="number" min="0" max="${max}" step="0.01" value="${esc(v[k]??'')}" ${v.scale&&!ok?'disabled':''} oninput="kbLive(this)">`),`<output>${ok?esc(v.ca??'—'):'—'}</output>`,`<output>${ok?esc(v.exam??'—'):'—'}</output>`,`<output>${ok&&reportMark(v)!==null?reportMark(v):'—'}</output>`);}))}<p>Enter class score out of 30 and examination score out of 70. Blank means not entered.</p><button>Save scores</button> <button type="button" class="secondary" onclick="kbClearAll()">Clear all marks</button></form></div>`;
 }
 window.kbSet=(k,v)=>{if(k==='c')selectedClass=v;if(k==='y')selectedYear=v.trim();if(k==='t')selectedTerm=v;if(k==='s')selectedSubject=v;portalDraw();};
 window.kbSave=async e=>{
  e.preventDefault();let rows=[];
  for(let tr of e.target.querySelectorAll('tbody tr')){
   let id=tr.querySelector('[data-id]')?.dataset.id;if(!id)continue;
-  let input=inputs(tr),old=oldValue(id);if(input.every(x=>x===null)||(old&&old.scale!==30))continue;
+  let input=inputs(tr),old=oldValue(id);if((input.every(x=>x===null)&&!old)||(old&&old.scale!==30))continue;
   let c=calc(input,old);if(c.partial)return alert('Enter all of Ex, Test and HW for each pupil you mark.');
-  let value={ca:c.ca,exam:c.exam,scale:30};PARTS.forEach(([k],i)=>{let x=input[i]??old?.[k];if(x!=null)value[k]=x;});
-  if(old&&['ca','exam','ex','test','hw','raw'].every(k=>old[k]===value[k]))continue;
+  let value={ca:c.ca,exam:c.exam,scale:30};
+  if(old&&['ca','exam'].every(k=>old[k]===value[k]))continue;
   rows.push({id:crypto.randomUUID(),pupil_id:id,kind:'grade',period:period(),subject:selectedSubject,value});
  }
  if(!rows.length)return alert('No changes to save.');
@@ -212,7 +210,7 @@ function broadsheet(){
  if(!portalClasses.includes(selectedClass))selectedClass=portalClasses[0];
  const roster=portalPupils.filter(p=>p.class===selectedClass),marks=latest(portalEntries.filter(x=>x.kind==='grade'&&x.period===period()));
  const total=(p,s)=>reportMark(marks.get(p.id+'|'+s));
- const subs=[...new Set([...marks.keys()].map(k=>k.slice(k.indexOf('|')+1)))].filter(s=>roster.some(p=>total(p,s)!==null));
+ const subs=subjectsFor(selectedClass);
  const sel=(label,k,list,v)=>`<label>${label}</label><select onchange="kbSet('${k}',this.value)">${opts(list,v)}</select>`;
  $('view').innerHTML=`<div class="card"><h2>Broadsheet — ${esc(selectedYear)}</h2>${sel('Class','c',portalClasses,selectedClass)}${sel('Term','t',TERMS,selectedTerm)}<div class="scroll kb-sticky">${table(['Pupil',...subs.map(esc)],roster.map(p=>row(esc(p.name),...subs.map(s=>total(p,s)??'—'))))}</div><button onclick="print()">Print / PDF</button></div>`;
 }
@@ -251,9 +249,9 @@ staffUnified=async function(){
  t.querySelectorAll('tr').forEach(tr=>{if(tr.cells.length===6)tr.deleteCell(5);});
  [...t.tBodies[0].rows].forEach((tr,i)=>{const p=db.staff[i];if(p&&tr.cells.length>1)tr.cells[1].insertAdjacentHTML('beforeend',`<br><button class="secondary" onclick="kbStaffEdit('${esc(p.id)}')">Edit</button> <button class="secondary" onclick="kbStaffDelete('${esc(p.id)}')">Delete</button>`);});
 };
-window.kbStaffEdit=id=>{const p=db.staff.find(x=>x.id===id);if(!p)return;const next={};
- for(const [k,label] of [['name','Full name'],['role','Role / subject'],['phone','Phone']]){const v=prompt(label,p[k]||'');if(v===null)return;next[k]=v.trim();}
- if(!next.name)return alert('Name cannot be empty.');Object.assign(p,next);save();render();};
+window.kbStaffEdit=id=>{const p=db.staff.find(x=>x.id===id);if(!p)return;
+$('view').innerHTML=`<div class="card"><h2>Edit staff</h2><form id="kbStaffForm">${field('Full name','name','text',p.name)}${field('Role / subject','role','text',p.role||'')}${field('Phone','phone','tel',p.phone||'')}<button>Save changes</button><button type="button" onclick="render()">Cancel</button></form></div>`;
+$('kbStaffForm').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));if(!f.name.trim())return;Object.assign(p,f);save();render();};};
 window.kbStaffDelete=id=>{const p=db.staff.find(x=>x.id===id);if(!p||!confirm('Delete '+p.name+' from the staff list?\n\nThis does not remove their login. Delete that in Supabase Authentication.'))return;db.staff=db.staff.filter(x=>x.id!==id);save();render();};
 
 /* Monthly fees, feeding paid in advance, inventory delete */
