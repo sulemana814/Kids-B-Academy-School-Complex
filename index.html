@@ -97,4 +97,20 @@ render();
 }
 </script><script>if ("serviceWorker" in navigator) { window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(console.error)); }</script><script src="portal.js?v=2"></script>
 <script src="consolidated.js?v=2"></script><script src="inventory.js?v=1"></script>
-<script src="kidsb-updates.js?v=10"></script></body></html>
+<script src="kidsb-updates.js?v=11"></script><script>
+(function(){
+function ensureLogin(){
+ if(typeof user!=='undefined'&&user)return;
+ if(document.querySelector('#view .login-panel form'))return;
+ try{if(typeof loginScreen==='function')loginScreen();}catch(e){console.error('Login initialization',e);}
+ if(document.querySelector('#view .login-panel form'))return;
+ const v=document.getElementById('view');if(!v)return;
+ document.body.classList.add('login-mode');
+ const aside=document.querySelector('aside');if(aside)aside.style.display='none';
+ const main=document.querySelector('main');if(main)main.style.marginLeft='0';
+ v.innerHTML='<section class="login-shell"><div class="login-brand"><h1>Kids-B Academy School Complex</h1></div><div class="login-panel"><h2>Sign in</h2><form id="recoveryLogin"><label>Email</label><input name="login" type="email" autocomplete="username" required><label>Password</label><input name="password" type="password" autocomplete="current-password" required><button>Sign in</button></form><p id="recoveryStatus"></p></div></section>';
+ document.getElementById('recoveryLogin').onsubmit=async e=>{e.preventDefault();try{if(typeof cloudLogin!=='function')throw Error('Cloud scripts unavailable. Reopen with internet access.');await cloudLogin(e);}catch(err){document.getElementById('recoveryStatus').textContent=err.message;}};
+}
+ensureLogin();window.addEventListener('load',ensureLogin,{once:true});
+})();
+</script></body></html>
