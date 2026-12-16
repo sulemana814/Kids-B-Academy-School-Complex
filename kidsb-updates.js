@@ -361,6 +361,25 @@ window.kbZeroFeeding=()=>{
 };
 const feedingResetRender=render;
 render=function(){feedingResetRender();if(user?.role==='Admin'&&page==='Daily feeding')$('view').insertAdjacentHTML('beforeend','<div class="card kb-noprint"><h3>Clear trial feeding entries</h3><p>Archive feeding records and start daily feeding from zero.</p><button type="button" class="secondary" onclick="kbZeroFeeding()">Start feeding from zero</button></div>');};
+/* Individual financial corrections */
+function correctionForm(title,description,submit){
+ const f=document.createElement('form');f.className='card';
+ f.innerHTML='<h3>'+esc(title)+'</h3><p>'+esc(description)+'</p><label>Reason for correction</label><textarea name="reason" required></textarea><button>Confirm correction</button> <button type="button" class="secondary">Cancel</button>';
+ f.querySelector('button[type="button"]').onclick=()=>f.remove();
+ f.onsubmit=async e=>{e.preventDefault();if(user?.role!=='Admin'||failed||pending||revision===null)return alert('Wait for cloud synchronization.');const reason=new FormData(f).get('reason').trim();if(!reason)return alert('Enter a reason.');f.querySelector('button').disabled=true;if(!submit(reason)){f.querySelector('button').disabled=false;return;}save();await chain;if(!failed){render();alert('Correction saved.');}};
+ $('view').prepend(f);f.scrollIntoView({block:'start'});
+}
+function auditCorrection(kind,old,next,reason){(db.financialCorrections=db.financialCorrections||[]).push({kind,old:JSON.parse(JSON.stringify(old)),next:next?JSON.parse(JSON.stringify(next)):null,reason,by:user.login||user.name,at:new Date().toISOString()});}
+window.kbReverseFee=id=>{if(user?.role!=='Admin')return;const old=db.fees.find(x=>x.id===id);if(!old)return;correctionForm('Reverse school fee payment',pupil(old.pupil)+' — '+money(old.amount),reason=>{if(!db.fees.includes(old))return false;auditCorrection('fees',old,null,reason);(db.voided=db.voided||[]).push({kind:'fees',record:{...old},reason,by:user.login||user.name,at:new Date().toISOString()});db.fees=db.fees.filter(x=>x.id!==id);return true;});};
+window.kbCorrectMeal=(id,status)=>{if(user?.role!=='Admin')return;const old=db.feeding.find(x=>x.id===id);if(!old)return;correctionForm('Correct feeding record',pupil(old.pupil)+' — '+old.date+' → '+status,reason=>{if(!db.feeding.includes(old))return false;const next=status==='Not recorded'?null:{...old,status,amount:status==='Absent'?0:old.amount||mealRate(old.pupil)};if(next&&status!=='Paid'){delete next.batch;delete next.paidOn;delete next.method;}auditCorrection('feeding',old,next,reason);db.feeding=db.feeding.flatMap(x=>x.id===id?(next?[next]:[]):[x]);return true;});};
+const auditedFeed=feed;
+feed=function(id,status){const old=db.feeding.find(x=>x.pupil===id&&x.date===feedDate);if(old&&old.status!==status){if(user?.role!=='Admin')return alert('Ask the administrator to correct an existing payment.');return kbCorrectMeal(old.id,status);}return auditedFeed(id,status);};
+const correctionRender=render;
+render=function(){correctionRender();if(user?.role!=='Admin')return;
+ if(page==='School fees')$('view').querySelectorAll('button[onclick^="receipt("]').forEach(b=>{const id=b.getAttribute('onclick').split("'")[1];if(id)b.insertAdjacentHTML('afterend',` <button type="button" class="secondary" onclick="kbReverseFee('${esc(id)}')">Reverse payment</button>`);});
+ if(page==='Daily feeding'){$('view').insertAdjacentHTML('beforeend',`<details class="card"><summary>Correct individual feeding payments</summary>${table(['Pupil','Date','Status','Correction'],db.feeding.filter(x=>x.date===feedDate).map(x=>row(esc(pupil(x.pupil)),esc(x.date),esc(x.status),['Paid','Unpaid','Absent','Not recorded'].filter(t=>t!==x.status).map(t=>`<button type="button" class="secondary" onclick="kbCorrectMeal('${esc(x.id)}','${t}')">${t}</button>`).join(' '))))}</details>`);}
+ if(['School fees','Daily feeding'].includes(page))$('view').insertAdjacentHTML('beforeend',`<details class="card"><summary>Correction history</summary>${table(['Date','Pupil','Original','Corrected','Reason','By'],(db.financialCorrections||[]).filter(x=>x.kind===(page==='School fees'?'fees':'feeding')).map(x=>row(esc(x.at.slice(0,10)),esc(pupil(x.old.pupil)),esc(x.old.status||money(x.old.amount)),esc(x.next?.status||'Reversed / removed'),esc(x.reason),esc(x.by))))}</details>`);
+};
 const css=document.createElement('style');
 css.textContent=`details.report-controls{display:none}
 .att-status{min-width:125px}
