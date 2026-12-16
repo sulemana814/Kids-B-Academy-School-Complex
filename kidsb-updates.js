@@ -344,6 +344,23 @@ render=function(){tidyRender();if(!user)return;groupMenu();
   if(card)card.innerHTML=`<h2>School settings</h2><p>Academic year and term are set in Academics → Academic Setup.</p><form onsubmit="kbSettings(event)">${field('Feeding rate per day (GH₵)','rate','number',db.rate)}${field('Monthly school fee (GH₵)','fee','number',feeRate())}<button>Save settings</button></form><button onclick="backup()">Export backup</button>`;}};
 window.kbSettings=e=>{e.preventDefault();const f=new FormData(e.target),r=Number(f.get('rate')),m=Number(f.get('fee'));if(!(r>0&&m>0))return alert('Enter amounts above zero.');db.rate=r;db.monthlyFee=m;save();render();};
 
+/* Administrator-only feeding reset with archived records */
+window.kbZeroFeeding=()=>{
+ if(user?.role!=='Admin')return;
+ const n=db.feeding.length;if(!n)return alert('Feeding is already at zero.');
+ const form=document.createElement('form');form.className='card';
+ form.innerHTML='<h3>Reset daily feeding</h3><p>Archive all '+n+' feeding records, including advance payments. Pupil records and school fees are unaffected. Only proceed if these are trial entries.</p><label>Type ZERO to confirm</label><input name="confirmation" required autocomplete="off"><button>Archive and reset</button> <button type="button" class="secondary">Cancel</button>';
+ form.querySelector('button[type="button"]').onclick=()=>form.remove();
+ form.onsubmit=async e=>{e.preventDefault();if(user?.role!=='Admin'||new FormData(form).get('confirmation')!=='ZERO')return alert('Type ZERO exactly.');
+ if(failed||pending||revision===null)return alert('Wait for cloud synchronization before resetting.');
+ if(db.feeding.length!==n)return alert('Records changed. Reopen the reset form.');
+ form.querySelector('button').disabled=true;
+ const at=new Date().toISOString();(db.feedingArchives=db.feedingArchives||[]).push({at,by:user.login||user.name,records:JSON.parse(JSON.stringify(db.feeding))});db.feeding=[];save();await chain;if(!failed){render();alert('Feeding reset saved. Previous records archived.');}
+ };
+ $('view').prepend(form);form.scrollIntoView({block:'start'});
+};
+const feedingResetRender=render;
+render=function(){feedingResetRender();if(user?.role==='Admin'&&page==='Daily feeding')$('view').insertAdjacentHTML('beforeend','<div class="card kb-noprint"><h3>Clear trial feeding entries</h3><p>Archive feeding records and start daily feeding from zero.</p><button type="button" class="secondary" onclick="kbZeroFeeding()">Start feeding from zero</button></div>');};
 const css=document.createElement('style');
 css.textContent=`details.report-controls{display:none}
 .att-status{min-width:125px}
